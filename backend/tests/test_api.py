@@ -68,6 +68,16 @@ def test_full_flow():
     assert export_pdf.headers["content-type"].startswith("application/pdf")
 
 
+def test_upload_unreadable_pdf_returns_422(monkeypatch):
+    monkeypatch.setattr("app.api.routes.extract_from_pdf", lambda _bytes: [])
+    response = client.post(
+        "/upload",
+        files={"file": ("blank_scan.pdf", b"%PDF-1.4\n%%EOF", "application/pdf")},
+    )
+    assert response.status_code == 422
+    assert "No readable text" in response.json()["detail"]
+
+
 if __name__ == "__main__":
     test_health()
     test_documents_list_endpoint()

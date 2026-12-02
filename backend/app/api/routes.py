@@ -269,6 +269,17 @@ async def upload_document(file: UploadFile = File(...), db: Session = Depends(ge
         chunk_req = ChunkRequest(doc_id=doc_id, sections=sections)
         chunk_res = await chunk_document(chunk_req)
         chunks = [chunk.model_dump() for chunk in chunk_res.chunks]
+        if not sections or not chunks:
+            detail = (
+                "No readable text could be extracted from this document. "
+                "If it is a scanned PDF, ensure OCR is available."
+            )
+            document.status = "failed"
+            document.error = detail
+            document.updated_at = datetime.utcnow()
+            db.commit()
+            raise HTTPException(status_code=422, detail=detail)
+
         embedded_chunks = embed_chunks(chunks)
         store_chunks(doc_id, embedded_chunks)
 
@@ -295,6 +306,8 @@ async def upload_document(file: UploadFile = File(...), db: Session = Depends(ge
             document.overall_risk,
         )
         return _normalize_report(report_json, None, document)
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Upload failed for %s: %s", doc_id, e, exc_info=True)
         document.status = "failed"

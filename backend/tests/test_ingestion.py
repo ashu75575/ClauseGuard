@@ -56,3 +56,21 @@ def test_ingest_txt(sample_txt):
     first_section = sections[0]
     assert "Heading 1" in first_section["heading"]
     assert "text in txt format" in first_section["text"]
+
+
+def test_split_pdf_blocks_clauses_and_bullets():
+    from app.services.extractor import _split_pdf_blocks
+
+    page_text = (
+        "RENT AGREEMENT\n"
+        "1. Monthly rent is Rs. 15,000.\n"
+        "2. Security deposit is refundable.\n"
+        "● Late payment incurs a fee."
+    )
+    blocks = _split_pdf_blocks(page_text)
+    assert blocks == [
+        "RENT AGREEMENT",
+        "1. Monthly rent is Rs. 15,000.",
+        "2. Security deposit is refundable.",
+        "● Late payment incurs a fee.",
+    ]
