@@ -65,3 +65,5 @@ backend/reports/
 *.tmp
 *.temp
 .cache/
+
+.agents
