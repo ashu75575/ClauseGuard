@@ -12,7 +12,8 @@ sentence-transformers
 chromadb
 transformers
 openai
-reportlab
+reportlab<4.3; python_version < "3.10"
+reportlab>=4.3; python_version >= "3.10"
 pytest
 pytest-asyncio
 numpy<2.0.0

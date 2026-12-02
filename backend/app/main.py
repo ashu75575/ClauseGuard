@@ -23,12 +23,12 @@ app = FastAPI(title="ClauseGuard API", version="0.3.0")
 # Configure CORS for local development
 frontend_urls = os.environ.get(
     "FRONTEND_URLS",
-    "http://localhost:3000",
+    "http://localhost:3000,http://127.0.0.1:3000",
 ).split(",")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[url.strip() for url in frontend_urls],
+    allow_origins=[url.strip() for url in frontend_urls if url.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
