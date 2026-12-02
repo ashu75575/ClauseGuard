@@ -3,10 +3,11 @@
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
+import { Trash2Icon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Header, type LandingSection } from "@/components/Header";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { Header, type BackendStatus, type LandingSection } from "@/components/Header";
 import { SeverityBadge } from "@/components/SeverityBadge";
 import { UploadDropzone, validateDocument } from "@/components/UploadDropzone";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -31,19 +32,24 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Progress } from "@/components/ui/progress";
 import {
   compareDocuments,
+  deleteDocument,
   getApiErrorMessage,
+  getHealth,
   listDocuments,
   uploadDocument,
   type ComparisonResult,
   type DocumentSummary,
+  type HealthResponse,
 } from "@/lib/apiClient";
 import {
   getRecentDocuments,
+  removeRecentDocument,
   saveRecentDocument,
   summarizeSeverity,
   type RecentDocument,
 } from "@/lib/recentDocuments";
 
+const emptySubscribe = () => () => {};
 const ShapeGrid = dynamic(() => import("@/components/ShapeGrid"), { ssr: false });
 const WORKFLOW = [
   {
@@ -76,7 +82,11 @@ const CAPABILITIES = [
 export default function Home() {
   const router = useRouter();
   const { resolvedTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false,
+  );
   const [recentDocuments, setRecentDocuments] = useState<RecentDocument[]>([]);
   const [libraryDocs, setLibraryDocs] = useState<DocumentSummary[]>([]);
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -89,26 +99,70 @@ export default function Home() {
   const [comparison, setComparison] = useState<ComparisonResult | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const [deletingDocId, setDeletingDocId] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<BackendStatus>("checking");
+  const [health, setHealth] = useState<HealthResponse | null>(null);
 
   const isDark = mounted && resolvedTheme === "dark";
 
-  useEffect(() => {
-    const task = window.setTimeout(() => setRecentDocuments(getRecentDocuments()), 0);
+  const syncBackend = useCallback(() => {
+    let active = true;
+    getHealth()
+      .then((data) => {
+        if (!active) return;
+        setHealth(data);
+        setBackendStatus(data.status === "ok" ? "online" : "offline");
+      })
+      .catch(() => {
+        if (active) setBackendStatus("offline");
+      });
+
     listDocuments()
       .then((docs) => {
+        if (!active) return;
         setLibraryDocs(docs);
         setLibraryError(null);
       })
       .catch((error) => {
+        if (!active) return;
         setLibraryError(getApiErrorMessage(error));
         setLibraryDocs([]);
       });
-    return () => window.clearTimeout(task);
+
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    const task = window.setTimeout(() => setRecentDocuments(getRecentDocuments()), 0);
+    const cleanup = syncBackend();
+    return () => {
+      window.clearTimeout(task);
+      cleanup();
+    };
+  }, [syncBackend]);
+
+  useEffect(() => {
+    if (activeSection !== "documents") return;
+    return syncBackend();
+  }, [activeSection, syncBackend]);
+
+  async function handleDeleteDocument(docId: string) {
+    if (deletingDocId) return;
+    setDeletingDocId(docId);
+    try {
+      await deleteDocument(docId);
+      setLibraryDocs((current) => current.filter((item) => item.doc_id !== docId));
+      setSelectedCompare((current) => current.filter((id) => id !== docId));
+      removeRecentDocument(docId);
+      setRecentDocuments(getRecentDocuments());
+    } catch (error) {
+      setLibraryError(getApiErrorMessage(error));
+    } finally {
+      setDeletingDocId(null);
+    }
+  }
 
   async function startUpload(file: File) {
     const validationError = validateDocument(file);
@@ -140,7 +194,7 @@ export default function Home() {
 
   return (
     <div className=" relative h-svh overflow-hidden bg-background">
-      <Header onSectionSelect={setActiveSection} />
+      <Header onSectionSelect={setActiveSection} backendStatus={backendStatus} health={health} />
       <div
         className="absolute inset-0 z-0 opacity-70"
         aria-hidden="true"
@@ -185,14 +239,14 @@ export default function Home() {
               <input
                 id="hero-contract-upload"
                 type="file"
-                accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
                 className="sr-only"
                 onChange={(event) => {
                   const file = event.target.files?.[0];
                   if (file) void startUpload(file);
                   event.currentTarget.value = "";
                 }}
-                aria-label="Choose a PDF or DOCX contract"
+                aria-label="Choose a PDF, DOCX, or TXT contract"
               />
               <Button
                 type="button"
@@ -250,18 +304,26 @@ export default function Home() {
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.55, delay: 0.08, ease: "easeOut" }}
           >
-            <Card className="overflow-hidden shadow-lg">
+            <Card className="overflow-hidden shadow-sm">
               <CardHeader className="flex-row items-center justify-between border-b py-3">
-                <div className="flex items-center gap-2">
-                  <span className="size-2 rounded-full bg-rose-400/70" />
-                  <span className="size-2 rounded-full bg-amber-400/70" />
-                  <span className="size-2 rounded-full bg-emerald-400/70" />
-                </div>
-                <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
-                  secure_scan.exe
+                <span className="text-xs font-medium text-muted-foreground">
+                  Document intake
                 </span>
-                <Badge variant="outline" className="text-emerald-600 dark:text-emerald-400">
-                  READY
+                <Badge
+                  variant="outline"
+                  className={
+                    backendStatus === "online"
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : backendStatus === "offline"
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-amber-600 dark:text-amber-400"
+                  }
+                >
+                  {backendStatus === "online"
+                    ? "Ready"
+                    : backendStatus === "offline"
+                      ? "Offline"
+                      : "Checking"}
                 </Badge>
               </CardHeader>
               <CardContent className="p-2">
@@ -309,7 +371,7 @@ export default function Home() {
             <div className="mt-4 flex flex-wrap justify-center gap-x-4 gap-y-2 text-[10px] uppercase tracking-wider text-muted-foreground">
               <span>Direct API transfer</span>
               <span>·</span>
-              <span>PDF + DOCX</span>
+              <span>PDF + DOCX + TXT</span>
               <span>·</span>
               <span>Cited analysis</span>
             </div>
@@ -472,10 +534,22 @@ export default function Home() {
                               {document.risk ? ` · risk ${document.risk}` : ""}
                             </span>
                           </Link>
-                          <span className="flex flex-wrap gap-2">
+                          <span className="flex flex-wrap items-center gap-2">
                             <SeverityBadge severity="high" count={document.severitySummary.high} />
                             <SeverityBadge severity="medium" count={document.severitySummary.medium} />
                             <SeverityBadge severity="low" count={document.severitySummary.low} />
+                            {libraryDocs.length > 0 && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                disabled={deletingDocId === document.docId}
+                                onClick={() => void handleDeleteDocument(document.docId)}
+                                aria-label={`Delete ${document.filename}`}
+                              >
+                                <Trash2Icon />
+                              </Button>
+                            )}
                           </span>
                         </CardContent>
                       </Card>

@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { ModeToggle } from "@/components/ModeToggle";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { getHealth, type HealthResponse } from "@/lib/apiClient";
 
 export type LandingSection = "how-it-works" | "capabilities" | "documents";
+export type BackendStatus = "checking" | "online" | "offline";
 
 const navigation: Array<{ id: LandingSection; label: string; index: string }> = [
   { id: "how-it-works", label: "How it works", index: "01" },
@@ -15,9 +18,50 @@ const navigation: Array<{ id: LandingSection; label: string; index: string }> = 
 
 export function Header({
   onSectionSelect,
+  backendStatus,
+  health,
 }: {
   onSectionSelect?: (section: LandingSection) => void;
+  backendStatus?: BackendStatus;
+  health?: HealthResponse | null;
 }) {
+  const [localStatus, setLocalStatus] = useState<BackendStatus>("checking");
+  const [localHealth, setLocalHealth] = useState<HealthResponse | null>(null);
+
+  useEffect(() => {
+    if (backendStatus !== undefined) return;
+    let active = true;
+    getHealth()
+      .then((data) => {
+        if (!active) return;
+        setLocalHealth(data);
+        setLocalStatus(data.status === "ok" ? "online" : "offline");
+      })
+      .catch(() => {
+        if (active) setLocalStatus("offline");
+      });
+    return () => {
+      active = false;
+    };
+  }, [backendStatus]);
+
+  const status = backendStatus ?? localStatus;
+  const info = health ?? localHealth;
+  const statusLabel =
+    status === "online" ? "API online" : status === "offline" ? "API offline" : "Checking API";
+  const dotClass =
+    status === "online"
+      ? "bg-emerald-500"
+      : status === "offline"
+        ? "bg-rose-500"
+        : "bg-amber-400";
+  const statusTitle =
+    status === "online" && info
+      ? `ClauseGuard API v${info.version} · ${info.llm_configured ? "Groq LLM ready" : "Local fallback mode"}`
+      : status === "offline"
+        ? "Cannot reach ClauseGuard backend API"
+        : "Checking backend connection";
+
   return (
     <header className="relative z-40 border-b bg-background/90 backdrop-blur-xl">
       <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-5 sm:px-8">
@@ -61,9 +105,12 @@ export function Header({
         </nav>
 
         <div className="flex items-center gap-2">
-          <span className="hidden items-center gap-2 text-xs text-muted-foreground xl:flex">
-            <span className="size-1.5 rounded-full bg-emerald-500" />
-            System online
+          <span
+            className="hidden items-center gap-2 text-xs text-muted-foreground xl:flex"
+            title={statusTitle}
+          >
+            <span className={`size-1.5 rounded-full ${dotClass}`} />
+            {statusLabel}
           </span>
           <ModeToggle />
         </div>

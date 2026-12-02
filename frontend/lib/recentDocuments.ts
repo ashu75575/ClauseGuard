@@ -43,6 +43,11 @@ export function saveRecentDocument(document: RecentDocument): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify([document, ...existing].slice(0, 12)));
 }
 
+export function removeRecentDocument(docId: string): void {
+  const remaining = getRecentDocuments().filter((item) => item.docId !== docId);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(remaining));
+}
+
 export function findRecentDocument(docId: string): RecentDocument | undefined {
   return getRecentDocuments().find((item) => item.docId === docId);
 }

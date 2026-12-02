@@ -162,6 +162,12 @@ export interface ComparisonResult {
   disclaimer?: string;
 }
 
+export interface HealthResponse {
+  status: string;
+  version: string;
+  llm_configured: boolean;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -276,12 +282,25 @@ export function uploadDocument(
   });
 }
 
+export function getHealth(): Promise<HealthResponse> {
+  return request<HealthResponse>("/health", { priority: "low" } as RequestInit);
+}
+
 export function getReport(docId: string): Promise<Report> {
   return request<Report>(`/report/${encodeURIComponent(docId)}`);
 }
 
 export function listDocuments(): Promise<DocumentSummary[]> {
   return request<DocumentSummary[]>("/documents");
+}
+
+export function deleteDocument(
+  docId: string,
+): Promise<{ doc_id: string; deleted_chunks: number; report_deleted: boolean }> {
+  return request<{ doc_id: string; deleted_chunks: number; report_deleted: boolean }>(
+    `/document/${encodeURIComponent(docId)}`,
+    { method: "DELETE" },
+  );
 }
 
 export function getChatHistory(docId: string): Promise<ChatMessage[]> {
