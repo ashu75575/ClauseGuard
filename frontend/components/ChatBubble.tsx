@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
+import { MarkdownContent } from "./MarkdownContent";
 
 export interface ChatMessage {
   id: string;
@@ -79,14 +80,15 @@ export function ChatBubble({
 
         {unavailable || needsClarification ? (
           <Alert>
-            <AlertDescription>
-              <p className="whitespace-pre-wrap text-sm leading-6">{message.content}</p>
+            <AlertDescription className="text-pretty">
+              <MarkdownContent
+                content={message.content}
+                className="text-muted-foreground"
+              />
             </AlertDescription>
           </Alert>
         ) : (
-          <p className="whitespace-pre-wrap text-sm leading-6 text-foreground/90">
-            {message.content}
-          </p>
+          <MarkdownContent content={message.content} />
         )}
 
         {message.citations && message.citations.length > 0 && (

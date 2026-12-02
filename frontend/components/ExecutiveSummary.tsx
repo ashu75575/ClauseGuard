@@ -30,9 +30,9 @@ export function ExecutiveSummary({
     <Card>
       <CardHeader>
         <div className="flex flex-wrap items-center gap-2">
-          <CardDescription className="uppercase tracking-wider">Report · 01</CardDescription>
+          <CardDescription>Report · 01</CardDescription>
           <SeverityBadge severity={overallRisk} />
-          <span className="text-xs text-muted-foreground">{flagCount} flags</span>
+          <span className="text-xs tabular-nums text-muted-foreground">{flagCount} flags</span>
         </div>
         <CardTitle className="text-2xl">Executive readout</CardTitle>
       </CardHeader>

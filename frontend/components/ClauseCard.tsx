@@ -35,7 +35,7 @@ export function ClauseCard({
       id={`clause-${clause.chunk_id}`}
       data-chunk-id={clause.chunk_id}
       className={cn(
-        "scroll-mt-20 rounded-xl border border-l-4 bg-card text-card-foreground transition-all",
+        "scroll-mt-20 rounded-xl border border-l-4 bg-card text-card-foreground transition-[border-color,box-shadow]",
         accent,
         highlighted && "ring-2 ring-ring",
       )}
@@ -61,7 +61,7 @@ export function ClauseCard({
           </AccordionTrigger>
           <AccordionContent>
             <div className="space-y-2 border-t pt-3 pb-1">
-              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              <p className="text-xs font-medium text-muted-foreground">
                 Original clause · source
               </p>
               <blockquote className="border-l-2 pl-4 text-sm leading-7 text-foreground/80">

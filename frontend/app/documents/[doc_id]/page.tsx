@@ -415,6 +415,48 @@ export default function DocumentReportPage() {
   const overallRisk = report.overall_risk || (summary.high ? "high" : summary.medium ? "medium" : "low");
   const selectedClause = selectedChunk ? clauseById.get(selectedChunk) || null : null;
   const filename = report.filename || `Document ${docId.slice(0, 8)}`;
+  const hasExtractedContent = (dashboard.chunk_count ?? 0) > 0 || flags.length > 0;
+  const hasCategories = dashboard.category_breakdown.length > 0;
+  const hasPriorities = (report.review_priorities || []).length > 0;
+  const hasObligations = (report.obligations || []).length > 0;
+
+  if (!hasExtractedContent) {
+    return (
+      <div className="min-h-screen bg-background">
+        <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur-xl">
+          <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-5">
+            <div className="flex min-w-0 items-center gap-3">
+              <Button
+                variant="outline"
+                size="icon"
+                nativeButton={false}
+                render={<Link href="/" />}
+                aria-label="Back to library"
+              >
+                <ArrowLeftIcon />
+              </Button>
+              <h1 className="truncate text-sm font-semibold sm:text-base">{filename}</h1>
+            </div>
+            <ModeToggle />
+          </div>
+        </header>
+        <main className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-xl items-center px-5 py-10">
+          <Empty className="w-full border">
+            <EmptyHeader>
+              <EmptyTitle>No readable text was extracted</EmptyTitle>
+              <EmptyDescription>
+                {report.executive_summary ||
+                  "This file had no selectable text and could not be read. Re-upload a text-based or scanned PDF to analyze it."}
+              </EmptyDescription>
+            </EmptyHeader>
+            <Button nativeButton={false} render={<Link href="/" />}>
+              Upload another document
+            </Button>
+          </Empty>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">
@@ -519,7 +561,7 @@ export default function DocumentReportPage() {
 
           <TabsContent value="overview" className="mt-4 space-y-4">
             <div className="grid gap-4 lg:grid-cols-5">
-              <div className="lg:col-span-3">
+              <div className={hasObligations ? "lg:col-span-3" : "lg:col-span-5"}>
                 <ExecutiveSummary
                   summary={report.executive_summary || ""}
                   overallRisk={overallRisk}
@@ -529,16 +571,20 @@ export default function DocumentReportPage() {
                   model={report.model}
                 />
               </div>
-              <div className="lg:col-span-2">
-                <ObligationStatusCard stats={dashboard} />
-              </div>
+              {hasObligations && (
+                <div className="lg:col-span-2">
+                  <ObligationStatusCard stats={dashboard} />
+                </div>
+              )}
             </div>
 
             <div className="grid gap-4 lg:grid-cols-5">
-              <div className="lg:col-span-3">
-                <CategoryBreakdownChart items={dashboard.category_breakdown} />
-              </div>
-              <Card className="lg:col-span-2">
+              {hasCategories && (
+                <div className="lg:col-span-3">
+                  <CategoryBreakdownChart items={dashboard.category_breakdown} />
+                </div>
+              )}
+              <Card className={hasCategories ? "lg:col-span-2" : "lg:col-span-5"}>
                 <CardHeader>
                   <CardDescription>Quick actions</CardDescription>
                   <CardTitle>Suggested questions</CardTitle>
@@ -548,7 +594,7 @@ export default function DocumentReportPage() {
                     <Empty className="border border-dashed py-6">
                       <EmptyHeader>
                         <EmptyTitle>No suggestions</EmptyTitle>
-                        <EmptyDescription>Open Ask to interrogate this contract.</EmptyDescription>
+                        <EmptyDescription>Open Ask to interrogate this document.</EmptyDescription>
                       </EmptyHeader>
                     </Empty>
                   ) : (
@@ -568,22 +614,28 @@ export default function DocumentReportPage() {
               </Card>
             </div>
 
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div className="min-w-0">
-                <PriorityFindings
-                  priorities={(report.review_priorities || []).slice(0, 3)}
-                  onCite={openEvidence}
-                />
+            {(hasPriorities || hasObligations) && (
+              <div className="grid gap-4 lg:grid-cols-2">
+                {hasPriorities && (
+                  <div className="min-w-0">
+                    <PriorityFindings
+                      priorities={(report.review_priorities || []).slice(0, 3)}
+                      onCite={openEvidence}
+                    />
+                  </div>
+                )}
+                {hasObligations && (
+                  <div className={hasPriorities ? "min-w-0" : "min-w-0 lg:col-span-2"}>
+                    <ObligationsTimeline
+                      obligations={(report.obligations || []).slice(0, 3)}
+                      onStatusChange={handleObligationStatus}
+                      onCite={openEvidence}
+                      updatingId={updatingObligationId}
+                    />
+                  </div>
+                )}
               </div>
-              <div className="min-w-0">
-                <ObligationsTimeline
-                  obligations={(report.obligations || []).slice(0, 3)}
-                  onStatusChange={handleObligationStatus}
-                  onCite={openEvidence}
-                  updatingId={updatingObligationId}
-                />
-              </div>
-            </div>
+            )}
           </TabsContent>
 
           <TabsContent value="priorities" className="mt-4">
