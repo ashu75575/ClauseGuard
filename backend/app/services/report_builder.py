@@ -47,6 +47,12 @@ RISK_CATEGORIES = [
 
 # Maximum chunks per LLM batch call to stay within context limits
 MAX_CHUNKS_PER_BATCH = 25
+DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+
+
+def get_groq_model() -> str:
+    """Return the configured Groq chat model name."""
+    return os.environ.get("GROQ_MODEL", DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
 
 # --- Singleton LLM client ---
 _llm_client: Optional[OpenAI] = None
@@ -88,14 +94,16 @@ For EACH clause, determine:
 
 IMPORTANT RULES:
 - Be conservative: only flag clauses that genuinely carry risk. Standard definitions, preamble text, and neutral obligations should be "none".
-- Respond ONLY with a valid JSON array. No markdown, no commentary.
-- Each element must have: "index" (int, 1-based matching the input), "category", "severity", "explanation".
+- Respond ONLY with a valid JSON object containing a "results" array. No markdown, no commentary.
+- Each element in "results" must have: "index" (int, 1-based matching the input), "category", "severity", "explanation".
 
 Example output:
-[
-  {{"index": 1, "category": "termination", "severity": "high", "explanation": "They can end your account anytime without telling you first."}},
-  {{"index": 2, "category": "none", "severity": "low", "explanation": ""}}
-]"""
+{{
+  "results": [
+    {{"index": 1, "category": "termination", "severity": "high", "explanation": "They can end your account anytime without telling you first."}},
+    {{"index": 2, "category": "none", "severity": "low", "explanation": ""}}
+  ]
+}}"""
 
 
 def _batch_classify_explain(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -121,7 +129,7 @@ def _batch_classify_explain(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]
 
     try:
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=get_groq_model(),
             messages=[
                 {"role": "system", "content": system},
                 {"role": "user", "content": user_prompt},
@@ -182,6 +190,7 @@ def _batch_classify_explain(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]
                     "severity": severity,
                     "confidence": 0.9,  # LLM-based, no numeric confidence
                     "explanation": explanation,
+                    "used_llm": True,
                 }
             )
 
@@ -219,6 +228,7 @@ def _fallback_classify(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                 "explanation": f"[Local classifier] {category} clause detected."
                 if category != "none"
                 else "",
+                "used_llm": False,
             }
         )
     return results
@@ -354,9 +364,13 @@ def _suggested_questions(flags: List[Dict[str, Any]]) -> List[str]:
     return questions[:5]
 
 
-def _synthesize_report(flags: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _synthesize_report(
+    flags: List[Dict[str, Any]],
+    chunks: Optional[List[Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
     """Second-pass LLM synthesis with deterministic fallback."""
-    valid = _valid_chunk_ids(flags)
+    source_pool = flags if flags else (chunks or [])
+    valid = _valid_chunk_ids(source_pool)
     fallback = {
         "executive_summary": (
             f"This review flagged {len(flags)} clauses. "
@@ -371,7 +385,7 @@ def _synthesize_report(flags: List[Dict[str, Any]]) -> Dict[str, Any]:
         "suggested_questions": _suggested_questions(flags),
     }
 
-    if not flags:
+    if not source_pool:
         return fallback
 
     client = _get_llm_client()
@@ -379,24 +393,26 @@ def _synthesize_report(flags: List[Dict[str, Any]]) -> Dict[str, Any]:
         return fallback
 
     compact = []
-    for flag in flags[:20]:
+    for item in source_pool[:20]:
         compact.append(
             {
-                "chunk_id": flag["chunk_id"],
-                "page": flag.get("page"),
-                "category": flag.get("category"),
-                "severity": flag.get("severity"),
-                "explanation": flag.get("explanation"),
-                "text": (flag.get("text") or "")[:400],
+                "chunk_id": item["chunk_id"],
+                "page": item.get("page"),
+                "category": item.get("category") or "none",
+                "severity": item.get("severity") or "low",
+                "explanation": item.get("explanation") or "",
+                "text": (item.get("text") or "")[:400],
             }
         )
 
+    payload = {"flags": compact} if flags else {"flags": [], "document_chunks": compact}
+
     try:
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=get_groq_model(),
             messages=[
                 {"role": "system", "content": SYNTHESIS_PROMPT},
-                {"role": "user", "content": json.dumps({"flags": compact})},
+                {"role": "user", "content": json.dumps(payload)},
             ],
             response_format={"type": "json_object"},
             temperature=0.1,
@@ -458,7 +474,7 @@ def _synthesize_report(flags: List[Dict[str, Any]]) -> Dict[str, Any]:
         return {
             "executive_summary": str(parsed.get("executive_summary") or fallback["executive_summary"]),
             "overall_risk": overall,
-            "review_priorities": priorities or fallback["review_priorities"],
+            "review_priorities": (priorities or fallback["review_priorities"]) if flags else [],
             "obligations": obligations or fallback["obligations"],
             "suggested_questions": questions or fallback["suggested_questions"],
         }
@@ -516,9 +532,12 @@ def generate_report(doc_id: str) -> dict:
     except Exception as e:
         logger.warning("Failed to enrich chunk metadata: %s", e)
 
-    synthesis = _synthesize_report(flagged)
+    synthesis = _synthesize_report(flagged, chunks=all_results)
     playbook = _build_playbook(flagged)
-    model_name = "llama-3.3-70b-versatile" if _get_llm_client() else "local-classifier"
+    llm_used = bool(all_results) and any(r.get("used_llm", True) for r in all_results)
+    for r in all_results:
+        r.pop("used_llm", None)
+    model_name = get_groq_model() if (llm_used and _get_llm_client()) else "local-classifier"
 
     return {
         "doc_id": doc_id,

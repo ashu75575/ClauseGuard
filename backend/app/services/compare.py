@@ -12,6 +12,7 @@ import os
 
 from app.db.models import ReportModel
 from app.services.embedder import embed_text
+from app.services.report_builder import get_groq_model
 
 logger = logging.getLogger(__name__)
 
@@ -76,7 +77,7 @@ def _llm_diff(left: dict, right: dict) -> str:
     try:
         client = OpenAI(api_key=api_key, base_url="https://api.groq.com/openai/v1")
         response = client.chat.completions.create(
-            model="llama-3.3-70b-versatile",
+            model=get_groq_model(),
             messages=[
                 {
                     "role": "system",

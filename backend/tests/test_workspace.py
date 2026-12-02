@@ -96,3 +96,45 @@ def test_exporters():
     docx = build_docx(report, "demo.txt")
     assert pdf[:4] == b"%PDF"
     assert len(docx) > 100
+
+
+def test_generate_report_reports_local_classifier_on_fallback(monkeypatch):
+    from app.services import report_builder
+
+    monkeypatch.setattr(
+        report_builder,
+        "get_chunks_by_doc",
+        lambda _doc_id: [{"chunk_id": "c1", "text": "Routine clause.", "page": 1, "heading": "H"}],
+    )
+    monkeypatch.setattr(report_builder, "update_chunk_metadata", lambda *_a, **_kw: None)
+    monkeypatch.setattr(report_builder, "_get_llm_client", lambda: object())
+    monkeypatch.setattr(
+        report_builder,
+        "_batch_classify_explain",
+        lambda chunks: [
+            {
+                "chunk_id": chunks[0]["chunk_id"],
+                "text": chunks[0]["text"],
+                "page": 1,
+                "heading": "H",
+                "category": "none",
+                "severity": "low",
+                "confidence": 0.2,
+                "explanation": "",
+                "used_llm": False,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        report_builder,
+        "_synthesize_report",
+        lambda flags, chunks=None: {
+            "executive_summary": "Ok",
+            "overall_risk": "low",
+            "review_priorities": [],
+            "obligations": [],
+            "suggested_questions": [],
+        },
+    )
+    report = report_builder.generate_report("doc_fallback_test")
+    assert report["model"] == "local-classifier"

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.db.models import ReportModel
 from app.services.chat_store import add_message, get_history_for_prompt
 from app.services.embedder import embed_text
+from app.services.report_builder import get_groq_model
 from app.services.vector_db import get_chunks_by_doc, query_similar
 
 logger = logging.getLogger(__name__)
@@ -260,7 +261,7 @@ def _call_llm_with_retry(system_prompt: str, user_prompt: str) -> dict:
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             response = client.chat.completions.create(
-                model="llama-3.3-70b-versatile",
+                model=get_groq_model(),
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt},
